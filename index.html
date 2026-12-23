@@ -4040,6 +4040,10 @@ window.AstralAudio = (function () {
       return impulse;
     }
 
+    isRunning() {
+      return !!(this.enabled && this.ctx && this.ctx.state === 'running');
+    }
+
     setEnabled(on) {
       this.init();
       if (!this.ctx) return false;
@@ -4049,7 +4053,11 @@ window.AstralAudio = (function () {
 
       if (this.enabled) {
         if (this.ctx.state === 'suspended') {
-          this.ctx.resume();
+          this.ctx.resume().then(() => {
+            if (this.enabled && this.ctx && this.ctx.state === 'running') {
+              this.nextNoteTime = this.ctx.currentTime + 0.08;
+            }
+          }).catch(() => {});
         }
         this.master.gain.cancelScheduledValues(now);
         this.master.gain.setValueAtTime(Math.max(this.master.gain.value, 0.0001), now);
@@ -4083,7 +4091,7 @@ window.AstralAudio = (function () {
     }
 
     _schedule() {
-      if (!this.enabled || !this.ctx) return;
+      if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
       const lookahead = 0.28;
       while (this.nextNoteTime < this.ctx.currentTime + lookahead) {
         const entry = SCORE[this.stepIndex % SCORE.length];
@@ -5029,6 +5037,33 @@ window.AstralEngine = (function () {
       }
     }
 
+    // ---- Adaptive Sky Positioning for "2026" & Heart (Desktop vs Mobile Portrait) ----
+    _getSkyOrnamentLayout() {
+      const aspect = this.width / Math.max(1, this.height);
+      const narrow = smoothstep(0.0, 1.0, clamp((1.18 - aspect) / (1.18 - 0.56), 0.0, 1.0));
+      const halfW = 7.43 * Math.max(0.38, aspect);
+
+      const mYearCx = -Math.min(5.10, halfW * 0.53);
+      const mYearCy = 8.40;
+      const mYearScale = clamp((halfW * 0.27) / 1.73, 0.36, 0.62);
+
+      const mHeartCx = Math.min(5.05, halfW * 0.55);
+      const mHeartCy = 8.45;
+      const mHeartScale = clamp((halfW * 0.22) / 1.38, 0.40, 0.64);
+
+      return {
+        narrow,
+        yearCx: lerp(-5.10, mYearCx, narrow),
+        yearCy: lerp(5.42, mYearCy, narrow),
+        yearCz: -2.65,
+        yearScale: lerp(1.0, mYearScale, narrow),
+        heartCx: lerp(5.05, mHeartCx, narrow),
+        heartCy: lerp(5.45, mHeartCy, narrow),
+        heartCz: -2.55,
+        heartScale: lerp(1.0, mHeartScale, narrow)
+      };
+    }
+
     // ---- Build High-Precision Celestial Year / Short-Text Constellation ("2026") ----
     _buildYearConstellation(text) {
       const clean = (text || '2026').trim().slice(0, 6) || '2026';
@@ -5075,6 +5110,7 @@ window.AstralEngine = (function () {
 
             this.yearParticles.push({
               x: tx, y: ty, z: tz,
+              lx: tx - centerX, ly: ty - centerY, lz: tz - centerZ,
               cx: centerX, cy: centerY, cz: centerZ,
               burstAngle: angle,
               burstDist: dist,
@@ -5677,15 +5713,16 @@ window.AstralEngine = (function () {
       }
 
       // Act IV: Golden firework comet igniting the "2026" constellation
+      const skyLayout = this._getSkyOrnamentLayout();
       if (s >= 13.4 && !this.seqEventsFired.yearComet) {
         this.seqEventsFired.yearComet = true;
-        this.launchFirework(-5.10, 5.42, -2.65, 'diamond', [this.curTheme.yearColor, [1.5, 1.38, 1.05]]);
+        this.launchFirework(skyLayout.yearCx, skyLayout.yearCy, skyLayout.yearCz, 'diamond', [this.curTheme.yearColor, [1.5, 1.38, 1.05]]);
       }
 
       // Act IV: Rose firework comet unveiling the 3D Heart Nebula
       if (s >= 14.8 && !this.seqEventsFired.heartComet) {
         this.seqEventsFired.heartComet = true;
-        this.launchFirework(5.05, 5.45, -2.55, 'heart', [this.curTheme.heartOuter, this.curTheme.heartInner]);
+        this.launchFirework(skyLayout.heartCx, skyLayout.heartCy, skyLayout.heartCz, 'heart', [this.curTheme.heartOuter, this.curTheme.heartInner]);
       }
 
       // Continuous living finale: gentle rhythmic fireworks & occasional meteors
@@ -6201,40 +6238,47 @@ window.AstralEngine = (function () {
         }
       }
 
-      // ---- 6. Celestial "2026" Gold-Diamond Constellation (Upper-Left Sky + Mirrored Lake Reflection!) ----
+      const sky = this._getSkyOrnamentLayout();
+
+      // ---- 6. Celestial "2026" Gold-Diamond Constellation (Adaptive Sky + Mirrored Lake Reflection!) ----
       if (yearReveal > 0.002) {
         const yc = th.yearColor;
         const easeOut = 1.0 - Math.pow(1.0 - yearReveal, 3.0);
+        const ySizeMul = lerp(1.0, 0.86, sky.narrow);
         for (let i = 0; i < this.yearParticles.length; i++) {
           const yp = this.yearParticles[i];
+          const tx = sky.yearCx + yp.lx * sky.yearScale;
+          const ty = sky.yearCy + yp.ly * sky.yearScale;
+          const tz = sky.yearCz + yp.lz * sky.yearScale;
           // Crystallize smoothly outward from firework ignition center!
-          const px = lerp(yp.cx + Math.cos(yp.burstAngle) * 0.25, yp.x, easeOut);
-          const py = lerp(yp.cy + Math.sin(yp.burstAngle) * 0.25, yp.y, easeOut) + Math.sin(t * 1.2 + yp.phase) * 0.025;
-          const pz = lerp(yp.cz, yp.z, easeOut);
+          const px = lerp(sky.yearCx + Math.cos(yp.burstAngle) * 0.25 * sky.yearScale, tx, easeOut);
+          const py = lerp(sky.yearCy + Math.sin(yp.burstAngle) * 0.25 * sky.yearScale, ty, easeOut) + Math.sin(t * 1.2 + yp.phase) * 0.025 * sky.yearScale;
+          const pz = lerp(sky.yearCz, tz, easeOut);
 
           const tw = 0.72 + 0.28 * Math.sin(t * yp.twinkle + yp.phase);
           // Subtle warm shimmer wave across the numerals
-          const sweep = 1.0 + 0.28 * Math.exp(-Math.pow((px + 5.15 - Math.sin(t * 0.7) * 2.2) * 1.8, 2.0));
+          const sweep = 1.0 + 0.28 * Math.exp(-Math.pow(((px - sky.yearCx) - Math.sin(t * 0.7) * 2.2 * sky.yearScale) * (1.8 / Math.max(0.35, sky.yearScale)), 2.0));
 
           push(
             px, py, pz,
             yc[0] * tw * sweep, yc[1] * tw * sweep, yc[2] * tw * sweep,
             yearReveal * 0.92,
-            yp.size * (0.7 + 0.35 * easeOut),
+            yp.size * ySizeMul * (0.7 + 0.35 * easeOut),
             yp.type,
             yp.phase
           );
         }
       }
 
-      // ---- 7. 3D Sculpted Beating Heart Nebula (Upper-Right Sky + Mirrored Lake Reflection!) ----
+      // ---- 7. 3D Sculpted Beating Heart Nebula (Adaptive Sky + Mirrored Lake Reflection!) ----
       if (heartReveal > 0.002) {
         const easeH = 1.0 - Math.pow(1.0 - heartReveal, 3.0);
         // Realistic organic double-beat "lub-dub" pulse
         const beatPhase = (t * 0.92) % 1.0;
         const beat = Math.exp(-Math.pow((beatPhase - 0.14) * 14.0, 2.0)) * 0.068
                    + Math.exp(-Math.pow((beatPhase - 0.30) * 18.0, 2.0)) * 0.042;
-        const scaleH = (0.3 + 0.7 * easeH) * (1.0 + beat);
+        const scaleH = (0.3 + 0.7 * easeH) * (1.0 + beat) * sky.heartScale;
+        const hSizeMul = lerp(1.0, 0.88, sky.narrow);
 
         // Gentle floating 3D sway
         const hRot = Math.sin(t * 0.65) * 0.28;
@@ -6250,8 +6294,8 @@ window.AstralEngine = (function () {
           let emberAlpha = 1.0;
           if (hp.emberRate > 0) {
             const ef = (t * hp.emberRate * 0.32 + hp.phase) % 1.0;
-            ly -= ef * 1.45;
-            lx += Math.sin(ef * 6.0 + hp.phase) * 0.16;
+            ly -= ef * 1.45 * sky.heartScale;
+            lx += Math.sin(ef * 6.0 + hp.phase) * 0.16 * sky.heartScale;
             emberAlpha = Math.sin(ef * Math.PI) * 0.72;
           }
 
@@ -6263,12 +6307,12 @@ window.AstralEngine = (function () {
           const beatGlow = 1.0 + beat * 3.8;
 
           push(
-            hp.cx + rx,
-            hp.cy + ly + Math.sin(t * 1.15) * 0.08,
-            hp.cz + rz,
+            sky.heartCx + rx,
+            sky.heartCy + ly + Math.sin(t * 1.15) * 0.08 * sky.heartScale,
+            sky.heartCz + rz,
             col[0] * beatGlow, col[1] * beatGlow, col[2] * beatGlow,
             heartReveal * emberAlpha * tw * (hp.outer ? 0.92 : 0.62),
-            hp.size * (1.0 + beat * 1.4),
+            hp.size * hSizeMul * (1.0 + beat * 1.4),
             hp.type,
             hp.phase
           );
@@ -6614,6 +6658,9 @@ window.AstralEngine = (function () {
     const cfg = parseHashParams();
     let toastTimer = null;
     let userMutedAudio = false;
+    let pendingAutoMusic = true;
+    let startActiveMusic = () => false;
+    let tryAutoStartMusic = () => false;
 
     function showToast(msg) {
       elToast.textContent = msg;
@@ -6668,16 +6715,8 @@ window.AstralEngine = (function () {
         onIgniteState: (isLit) => {
           elIgniteOverlay.classList.toggle('ignited', !!isLit);
           if (isLit) {
-            if (!userMutedAudio && cfg.jump !== 'climax') {
-              if (window.__astralPlayBgm) {
-                const on = window.__astralPlayBgm(true);
-                btnSound.classList.toggle('active', on);
-              } else {
-                const on = window.AstralAudio.setEnabled(true);
-                btnSound.classList.toggle('active', on);
-                window.AstralAudio.restartSong();
-                window.AstralAudio.playIgniteSweep();
-              }
+            if (!userMutedAudio) {
+              startActiveMusic(cfg.jump !== 'climax');
             }
           }
         },
@@ -7816,11 +7855,23 @@ window.AstralEngine = (function () {
         try { window.AstralAudio.setEnabled(false); } catch (_) {}
         bgmAudio.volume = 0.02;
         const p = bgmAudio.play();
-        if (p && p.catch) p.catch(() => {});
-        bgmFadeTimer = setInterval(() => {
-          if (bgmAudio.volume < 0.72) bgmAudio.volume = Math.min(0.72, bgmAudio.volume + 0.05);
-          else { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
-        }, 70);
+        const startFade = () => {
+          if (bgmFadeTimer) clearInterval(bgmFadeTimer);
+          bgmFadeTimer = setInterval(() => {
+            if (bgmAudio.paused) { clearInterval(bgmFadeTimer); bgmFadeTimer = null; return; }
+            if (bgmAudio.volume < 0.72) bgmAudio.volume = Math.min(0.72, bgmAudio.volume + 0.05);
+            else { clearInterval(bgmFadeTimer); bgmFadeTimer = null; }
+          }, 70);
+          btnSound.classList.add('active');
+          pendingAutoMusic = false;
+        };
+        if (p && typeof p.then === 'function') {
+          p.then(startFade).catch(() => {
+            btnSound.classList.toggle('active', !bgmAudio.paused);
+          });
+        } else {
+          startFade();
+        }
         return true;
       } else {
         bgmAudio.pause();
@@ -7828,6 +7879,29 @@ window.AstralEngine = (function () {
       }
     }
     window.__astralPlayBgm = (on) => customBgmSrc ? playCustomBgm(on) : null;
+
+    function isAudioRunning() {
+      if (customBgmSrc && bgmAudio) return !bgmAudio.paused;
+      return !!(window.AstralAudio && window.AstralAudio.isRunning && window.AstralAudio.isRunning());
+    }
+
+    startActiveMusic = (withIgniteFx) => {
+      if (userMutedAudio) return false;
+      if (customBgmSrc && bgmAudio) {
+        if (bgmAudio.paused) playCustomBgm(true);
+        btnSound.classList.add('active');
+        return true;
+      }
+      const wasRunning = !!(window.AstralAudio && window.AstralAudio.isRunning && window.AstralAudio.isRunning());
+      const on = window.AstralAudio.setEnabled(true);
+      if (withIgniteFx) {
+        if (!wasRunning) window.AstralAudio.restartSong();
+        window.AstralAudio.playIgniteSweep();
+      }
+      btnSound.classList.toggle('active', !!on);
+      if (isAudioRunning()) pendingAutoMusic = false;
+      return !!on;
+    };
 
     if (btnUploadBgm && inputBgmFile) {
       btnUploadBgm.addEventListener('click', () => inputBgmFile.click());
@@ -8613,6 +8687,42 @@ window.AstralEngine = (function () {
     }
     requestAnimationFrame(frame);
 
+    // ---- 进入页面默认尝试自动开启音乐（兼容微信 WeixinJSBridge 与浏览器首触解锁） ----
+    const autoUnlockEvents = ['pointerdown', 'touchstart', 'click', 'keydown'];
+    const detachAutoUnlock = () => {
+      autoUnlockEvents.forEach((ev) => window.removeEventListener(ev, onFirstGestureUnlock, true));
+    };
+    function onFirstGestureUnlock(e) {
+      if (userMutedAudio || !pendingAutoMusic) {
+        detachAutoUnlock();
+        return;
+      }
+      if (e && e.target && e.target.closest && e.target.closest('#btn-sound')) {
+        return;
+      }
+      tryAutoStartMusic();
+      if (isAudioRunning()) detachAutoUnlock();
+    }
+    tryAutoStartMusic = () => {
+      if (userMutedAudio) return false;
+      const on = startActiveMusic(false);
+      if (isAudioRunning()) {
+        pendingAutoMusic = false;
+        detachAutoUnlock();
+      }
+      return on;
+    };
+    tryAutoStartMusic();
+    document.addEventListener('WeixinJSBridgeReady', () => { tryAutoStartMusic(); }, false);
+    if (window.WeixinJSBridge && typeof window.WeixinJSBridge.invoke === 'function') {
+      try {
+        window.WeixinJSBridge.invoke('getNetworkType', {}, () => { tryAutoStartMusic(); });
+      } catch (_) {}
+    }
+    if (!isAudioRunning()) {
+      autoUnlockEvents.forEach((ev) => window.addEventListener(ev, onFirstGestureUnlock, { capture: true, passive: true }));
+    }
+
     // Expose safe debug hook for interactive verification
     window.__astral = {
       engine, cfg, syncThemeUI, updatePhotos,
@@ -8622,6 +8732,7 @@ window.AstralEngine = (function () {
       buildLetterDOM, openLetterModal, unsealEnvelope, closeLetterModal,
       openGiftStage, backToLetterStage, revealScratchAll,
       setTreeDensity: (pct) => setTreeDensityUI(pct, false),
+      startActiveMusic, isAudioRunning,
       buildExportGiftHtml,
       modalLetter, modalCustomize, moreMenu, wishBar
     };
