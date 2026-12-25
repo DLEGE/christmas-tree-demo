@@ -1778,8 +1778,7 @@ body[data-theme="violet"] {
   visibility: hidden;
   pointer-events: none;
   transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.64s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.6s ease;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(168, 134, 86, 0.35) transparent;
+  scrollbar-width: none;
 }
 #modal-letter.letter-opened .letter-sheet {
   position: relative;
@@ -2321,13 +2320,35 @@ body.hud-hidden .hud-controls {
 
 /* ===== Stage 2：水彩松枝冬青棉纸信笺 ===== */
 .letter-sheet {
-  padding: 72px 68px 60px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  max-height: 86vh !important;
+  overflow: hidden !important;
+  padding: 66px 60px 58px !important;
   background-color: #f8f2e6 !important;
   background-image: var(--letter-bg-img) !important;
   background-size: 100% 100% !important;
   background-position: center !important;
   background-repeat: no-repeat !important;
   width: min(500px, 92vw) !important;
+}
+.letter-scroll {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 4px 8px 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(168, 134, 86, 0.35) transparent;
+}
+.letter-sheet .sheet-close {
+  top: 24px;
+  right: 26px;
+  background: rgba(248, 242, 230, 0.72);
 }
 .letter-sheet::before,
 .letter-sheet::after,
@@ -2655,7 +2676,15 @@ body.hud-hidden .hud-controls {
 }
 .qr-preview-thumb.is-empty { display: none; }
 @media (max-width: 560px) {
-  .letter-sheet { padding: 60px 42px 50px !important; }
+  .letter-sheet { padding: 52px 36px 46px !important; }
+  .letter-sheet .sheet-close { top: 18px; right: 18px; }
+  .letter-divider { margin: 10px auto 14px; }
+  .letter-body { gap: 8px; }
+  .letter-footer { margin-top: 18px; gap: 8px; }
+  .letter-date { font-size: 10px; letter-spacing: 0.1em; white-space: nowrap; }
+  .letter-sign { font-size: 19px; letter-spacing: 0.08em; white-space: nowrap; }
+  .letter-sign-wrap { gap: 6px; flex-shrink: 0; }
+  .letter-mini-seal { width: 24px; height: 24px; flex-shrink: 0; }
   .coupon-row { grid-template-columns: 1fr; }
   .env-nameplate { left: 12px; bottom: 10px; padding: 3px 9px; }
   .hud-controls { gap: 5px !important; padding: 0 !important; bottom: max(14px, env(safe-area-inset-bottom)) !important; }
@@ -3126,22 +3155,24 @@ body.show-tools .hud-top-left {
     <!-- Stage 2: Artisanal Watercolor Pine & Holly Cotton-Paper Letter Sheet -->
     <article class="letter-sheet" id="letter-sheet">
       <button type="button" class="sheet-close" data-close-modal aria-label="关闭">&times;</button>
-      <div class="letter-kicker">✦ &nbsp;MERRY CHRISTMAS · 圣诞来信&nbsp; ✦</div>
-      <h2 id="letter-title" class="letter-title">写给你的一封信</h2>
-      <div class="letter-divider"></div>
-      <div class="letter-body" id="letter-body"></div>
-      <div class="letter-footer" id="letter-footer">
-        <span class="letter-date" id="letter-date">2026 · 12 · 25</span>
-        <div class="letter-sign-wrap">
-          <div class="letter-sign" id="letter-sign"></div>
-          <span class="letter-mini-seal" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.8l2 5.9 6.2.1-4.9 3.7 1.8 6-5.1-3.6-5.1 3.6 1.8-6-4.9-3.7 6.2-.1L12 2.8z" fill="#f0d38d"/></svg>
-          </span>
+      <div class="letter-scroll" id="letter-scroll">
+        <div class="letter-kicker">✦ &nbsp;MERRY CHRISTMAS · 圣诞来信&nbsp; ✦</div>
+        <h2 id="letter-title" class="letter-title">写给你的一封信</h2>
+        <div class="letter-divider"></div>
+        <div class="letter-body" id="letter-body"></div>
+        <div class="letter-footer" id="letter-footer">
+          <span class="letter-date" id="letter-date">2026 · 12 · 25</span>
+          <div class="letter-sign-wrap">
+            <div class="letter-sign" id="letter-sign"></div>
+            <span class="letter-mini-seal" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M12 2.8l2 5.9 6.2.1-4.9 3.7 1.8 6-5.1-3.6-5.1 3.6 1.8-6-4.9-3.7 6.2-.1L12 2.8z" fill="#f0d38d"/></svg>
+            </span>
+          </div>
         </div>
-      </div>
-      <div class="letter-actions">
-        <button type="button" class="gift-cta-btn" id="btn-open-gift">🎁 拆开树下的圣诞惊喜</button>
-        <button type="button" class="letter-fold-btn" id="btn-fold-letter">折好收起</button>
+        <div class="letter-actions">
+          <button type="button" class="gift-cta-btn" id="btn-open-gift">🎁 拆开树下的圣诞惊喜</button>
+          <button type="button" class="letter-fold-btn" id="btn-fold-letter">折好收起</button>
+        </div>
       </div>
     </article>
 
@@ -8675,6 +8706,8 @@ window.AstralEngine = (function () {
       waxSeal.classList.remove('breaking');
       waxSparks.innerHTML = '';
       buildLetterDOM();
+      const letterScrollEl = document.getElementById('letter-scroll');
+      if (letterScrollEl) letterScrollEl.scrollTop = 0;
       modalLetter.classList.add('open');
     }
 
